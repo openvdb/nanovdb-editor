@@ -608,13 +608,14 @@ namespace pnanovdb_pipeline_nanovdb_render
     };
     static const char* shader_names[] = {
         "editor/editor.slang",
+        "editor/editor_lite.slang",
         "editor/editor_surface.slang",
         "editor/wireframe.slang",
         "editor/gaussian.slang",
         "editor/icosahedron.slang"
     };
     static const pnanovdb_pipeline_nanovdb_render_metadata_t pnanovdb_pipeline_nanovdb_render_metadata_t_default = {
-        {shader_names, 5u} // shader
+        {shader_names, 6u} // shader
     };
     #define PNANOVDB_REFLECT_TYPE pnanovdb_pipeline_nanovdb_render_metadata_t
     PNANOVDB_REFLECT_BEGIN()

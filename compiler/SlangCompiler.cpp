@@ -34,7 +34,9 @@
 #    define ASM_DEBUG_OUTPUT // Compiles and saves the assembly code, won't be possible to create a compute pipeline
 #endif
 
-#ifdef _DEBUG
+#define SLANG_PRINTF_LOG
+
+#ifdef SLANG_PRINTF_LOG
 #    define SLANG_COMPILER_LOG(...) printf(__VA_ARGS__)
 #else
 #    define SLANG_COMPILER_LOG(...) (void)0
