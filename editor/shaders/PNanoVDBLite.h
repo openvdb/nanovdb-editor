@@ -55,10 +55,10 @@ static const uint off_table_size = 3u;
 static const uint off_table_uint64[4] = {12u, 136u, 1032u, 9u};
 static const uint off_mask_uint64[4] = {0u, 68u, 516u, 0u};
 static const uint stride_root_tile = 4u;
-static const uint off_table[5] = {96u, 1088u, 8256u, 72u, 28u};
+static const uint off_table[5] = {96u, 1088u, 8256u, 84u, 28u};
 static const uint stride_table[5] = {4u, 8u, 8u, 32u, 0};
 
-static const uint path_n_shift[5] = {0u, 10u, 23u, 39u, 0u};
+static const uint path_n_shift[5] = {0u, 9u, 21u, 36u, 0u};
 static const uint path_n_mask[5] = {0x1FF, 0xFFF, 0x7FFF, 0xFFFFFFFFu, 0u};
 
 uint64_t coord_to_key(int3 ijk)
@@ -71,9 +71,9 @@ uint64_t coord_to_key(int3 ijk)
 uint64_t coord_to_path(int3 ijk)
 {
     return
-        (uint64_t(ijk.x & 0x07) << 6) | (uint64_t(ijk.x & 0x78) << 15) | (uint64_t(ijk.x & 0xF80) << 26) |
-        (uint64_t(ijk.y & 0x07) << 3) | (uint64_t(ijk.y & 0x78) << 11) | (uint64_t(ijk.y & 0xF80) << 21) |
-        (uint64_t(ijk.z & 0x07) << 0) | (uint64_t(ijk.z & 0x78) <<  7) | (uint64_t(ijk.z & 0xF80) << 16);
+        (uint64_t(ijk.x & 0x07) << 6) | (uint64_t(ijk.x & 0x78) << 14) | (uint64_t(ijk.x & 0xF80) << 24) |
+        (uint64_t(ijk.y & 0x07) << 3) | (uint64_t(ijk.y & 0x78) << 10) | (uint64_t(ijk.y & 0xF80) << 19) |
+        (uint64_t(ijk.z & 0x07) << 0) | (uint64_t(ijk.z & 0x78) <<  6) | (uint64_t(ijk.z & 0xF80) << 14);
 }
 
 uint64_t acc_get_value_address(inout acc_t acc, int3 ijk, inout uint level)
@@ -84,16 +84,17 @@ uint64_t acc_get_value_address(inout acc_t acc, int3 ijk, inout uint level)
     // FORCE RESET
     //acc_init(acc);
 
+    // compute which parts of path are dirty
     uint dirty = 0;
     if (((path ^ acc.path) & 0x1FF) != 0u)
     {
         dirty |= 0x01u;
     }
-    if ((((path ^ acc.path) >> 10) & 0xFFF) != 0u)
+    if ((((path ^ acc.path) >> 9) & 0xFFF) != 0u)
     {
         dirty |= 0x03u;
     }
-    if ((((path ^ acc.path) >> 23) & 0x7FFF) != 0u)
+    if ((((path ^ acc.path) >> 21) & 0x7FFF) != 0u)
     {
         dirty |= 0x07u;
     }
@@ -101,10 +102,27 @@ uint64_t acc_get_value_address(inout acc_t acc, int3 ijk, inout uint level)
     {
         dirty |= 0x0Fu;
     }
-    if ((dirty & 0x04) != 0u) { acc.upper = 0u;}
-    if ((dirty & 0x02) != 0u) { acc.lower = 0u;}
-    if ((dirty & 0x01) != 0u) { acc.leaf = 0u;}
 
+    // invalidate nodes for dirty parts of path
+    if ((dirty & 0x08) != 0u) { acc.upper = 0u;}
+    if ((dirty & 0x04) != 0u) { acc.lower = 0u;}
+    if ((dirty & 0x02) != 0u) { acc.leaf = 0u;}
+
+    // for things not dirty, merge over path info from acc
+    if ((dirty & 0x08) == 0u)
+    {
+        path = (acc.path & 0xCFFFFFF000000000llu) | (path & ~0xCFFFFFF000000000llu);
+    }
+    if ((dirty & 0x04) == 0u)
+    {
+        path = (acc.path & 0x2000000FFFE00000llu) | (path & ~0x2000000FFFE00000llu);
+    }
+    if ((dirty & 0x02) == 0u)
+    {
+        path = (acc.path & 0x10000000001FFE00llu) | (path & ~0x10000000001FFE00llu);
+    }
+
+    // now resolve dirty parts of path
     if ((dirty & 0x08) != 0u)
     {
         uint tile_count = uint(buf[acc.root + off_table_size]);
@@ -122,51 +140,55 @@ uint64_t acc_get_value_address(inout acc_t acc, int3 ijk, inout uint level)
             uint64_t child_offset = buf[acc.root + off_table_uint64[3] + n * stride_root_tile];
             acc.upper = child_offset != 0u ? acc.root + (child_offset >> 3u) : 0u;
 
-            path = (uint64_t(n) << 39) | (path & 0x7FFFFFFFFFllu);
+            path = (uint64_t(n) << 36) | (path & 0x0FFFFFFFFFllu);
             if (child_offset == 0u)
             {
-                path |= (1llu << 38u); // mark no upper
+                path |= (1llu << 62u); // mark no upper
             }
         }
         else
         {
-            path |= (1llu << 38u) | (1llu << 63u); // mark no upper and no root tile
+            path |= (1llu << 62u) | (1llu << 63u); // mark no upper and no root tile
         }
     }
     if ((dirty & 0x04) != 0u && acc.upper != 0u)
     {
-        uint n = uint(path >> 23) & 0x7FFF;
+        uint n = uint(path >> 21) & 0x7FFF;
         uint64_t child_offset = buf[acc.upper + off_table_uint64[2] + n];
         uint64_t child_mask = buf[acc.upper + off_mask_uint64[2] + (n >> 6u)];
         bool is_child = ((1llu << (n & 63)) & child_mask) != 0u;
         acc.lower = (child_offset != 0u && is_child) ? acc.upper + (child_offset >> 3u) : 0u;
         if (child_offset == 0u || !is_child)
         {
-            path |= (1llu << 22u); // mark no lower
+            path |= (1llu << 61u); // mark no lower
         }
     }
     if ((dirty & 0x02) != 0u && acc.lower != 0u)
     {
-        uint n = uint(path >> 10) & 0xFFF;
+        uint n = uint(path >> 9) & 0xFFF;
         uint64_t child_offset = buf[acc.lower + off_table_uint64[1] + n];
         uint64_t child_mask = buf[acc.lower + off_mask_uint64[1] + (n >> 6u)];
         bool is_child = ((1llu << (n & 63)) & child_mask) != 0u;
         acc.leaf = (child_offset != 0u && is_child) ? acc.lower + (child_offset >> 3u) : 0u;
         if (child_offset == 0u || !is_child)
         {
-            path |= (1llu << 9u); // mark no leaf
+            path |= (1llu << 60u); // mark no leaf
         }
     }
 
+    // commit final path/key, with resolve root tile index
     acc.path = path;
+    acc.key = key;
 
+    // resolve level and node_addr purely from path
     level = 4u;
     uint64_t node_addr = acc.root;
     if ((acc.path & (1llu << 63u)) == 0u) {level = 3u;}
-    if ((acc.path & (1llu << 38u)) == 0u) {level = 2u; node_addr = acc.upper;}
-    if ((acc.path & (1llu << 22u)) == 0u) {level = 1u; node_addr = acc.lower;}
-    if ((acc.path & (1llu << 9u)) == 0u) {level = 0u; node_addr = acc.leaf;}
+    if ((acc.path & (1llu << 62u)) == 0u) {level = 2u; node_addr = acc.upper;}
+    if ((acc.path & (1llu << 61u)) == 0u) {level = 1u; node_addr = acc.lower;}
+    if ((acc.path & (1llu << 60u)) == 0u) {level = 0u; node_addr = acc.leaf;}
 
+    // do actual table lookup
     uint n = uint(acc.path >> path_n_shift[level]) & path_n_mask[level];
     uint64_t val_addr = (node_addr << 3) + off_table[level] + n * stride_table[level];
     return val_addr;
