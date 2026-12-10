@@ -59,7 +59,7 @@ static const uint off_table[5] = {96u, 1088u, 8256u, 84u, 28u};
 static const uint stride_table[5] = {4u, 8u, 8u, 32u, 0};
 
 static const uint path_n_shift[5] = {0u, 9u, 21u, 36u, 0u};
-static const uint path_n_mask[5] = {0x1FF, 0xFFF, 0x7FFF, 0xFFFFFFFFu, 0u};
+static const uint path_n_mask[5] = {0x1FF, 0xFFF, 0x7FFF, 0xFFFFFFu, 0u};
 
 uint64_t coord_to_key(int3 ijk)
 {
@@ -80,6 +80,9 @@ uint64_t acc_get_value_address(inout acc_t acc, int3 ijk, inout uint level)
 {
     uint64_t key = coord_to_key(ijk);
     uint64_t path = coord_to_path(ijk);
+
+    // mark all nodes invalid until proven otherwise
+    path |= (15llu << 60u);
 
     // FORCE RESET
     //acc_init(acc);
@@ -104,9 +107,9 @@ uint64_t acc_get_value_address(inout acc_t acc, int3 ijk, inout uint level)
     }
 
     // invalidate nodes for dirty parts of path
-    if ((dirty & 0x08) != 0u) { acc.upper = 0u;}
-    if ((dirty & 0x04) != 0u) { acc.lower = 0u;}
-    if ((dirty & 0x02) != 0u) { acc.leaf = 0u;}
+    if ((dirty & 0x08) != 0u) { acc.path |= (1llu << 62u); acc.upper = 0u; }
+    if ((dirty & 0x04) != 0u) { acc.path |= (1llu << 61u); acc.lower = 0u;}
+    if ((dirty & 0x02) != 0u) { acc.path |= (1llu << 60u); acc.leaf = 0u;}
 
     // for things not dirty, merge over path info from acc
     if ((dirty & 0x08) == 0u)
@@ -139,16 +142,15 @@ uint64_t acc_get_value_address(inout acc_t acc, int3 ijk, inout uint level)
         {
             uint64_t child_offset = buf[acc.root + off_table_uint64[3] + n * stride_root_tile];
             acc.upper = child_offset != 0u ? acc.root + (child_offset >> 3u) : 0u;
-
-            path = (uint64_t(n) << 36) | (path & 0x0FFFFFFFFFllu);
-            if (child_offset == 0u)
+            if (child_offset != 0u)
             {
-                path |= (1llu << 62u); // mark no upper
+                path &= ~(3llu << 62u); // clear invalid upper and root tile
             }
-        }
-        else
-        {
-            path |= (1llu << 62u) | (1llu << 63u); // mark no upper and no root tile
+            else
+            {
+                path &= ~(1llu << 63u); // clear invalid root tile
+            }
+            path = (uint64_t(n) << 36) | (path & ~0xCFFFFFF000000000llu);
         }
     }
     if ((dirty & 0x04) != 0u && acc.upper != 0u)
@@ -158,9 +160,9 @@ uint64_t acc_get_value_address(inout acc_t acc, int3 ijk, inout uint level)
         uint64_t child_mask = buf[acc.upper + off_mask_uint64[2] + (n >> 6u)];
         bool is_child = ((1llu << (n & 63)) & child_mask) != 0u;
         acc.lower = (child_offset != 0u && is_child) ? acc.upper + (child_offset >> 3u) : 0u;
-        if (child_offset == 0u || !is_child)
+        if (child_offset != 0u && is_child)
         {
-            path |= (1llu << 61u); // mark no lower
+            path &= ~(1llu << 61u); // clear invalid lower
         }
     }
     if ((dirty & 0x02) != 0u && acc.lower != 0u)
@@ -170,9 +172,9 @@ uint64_t acc_get_value_address(inout acc_t acc, int3 ijk, inout uint level)
         uint64_t child_mask = buf[acc.lower + off_mask_uint64[1] + (n >> 6u)];
         bool is_child = ((1llu << (n & 63)) & child_mask) != 0u;
         acc.leaf = (child_offset != 0u && is_child) ? acc.lower + (child_offset >> 3u) : 0u;
-        if (child_offset == 0u || !is_child)
+        if (child_offset != 0u && is_child)
         {
-            path |= (1llu << 60u); // mark no leaf
+            path &= ~(1llu << 60u); // clear invalid leaf
         }
     }
 

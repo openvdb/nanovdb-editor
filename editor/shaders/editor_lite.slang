@@ -451,12 +451,11 @@ void ray_march_nanovdb(StructuredBuffer<uint64_t> buf,
             int3 ijk = int3(location.xyz << 3u) + ijk_offset;
             uint level = 8u;
             acc_get_value_address(acc, ijk, level);
-            //if (level == 0u) {sum.r += 0.001f;}
-            //if (level == 1u) {sum.g += 0.01f;}
-            //if (level == 2u) {sum.rg += 0.01f;}
-            //if (level == 3u) {sum.rg += 0.01f;}
-            //if (level == 4u) {sum.gb += 0.01f;}
-
+            //if (level == 0u) {sum.r += 0.1f;}
+            //if (level == 1u) {sum.g += 0.1f;}
+            //if (level == 2u) {sum.rg += 0.1f;}
+            //if (level == 3u) {sum.rb += 0.1f;}
+            //if (level == 4u) {sum.gb += 0.1f;}
 #if 1
             // disable check for now, until specialized tile value support is added.
             if (acc.leaf != 0llu)
