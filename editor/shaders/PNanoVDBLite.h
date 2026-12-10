@@ -84,23 +84,29 @@ uint64_t acc_get_value_address(inout acc_t acc, int3 ijk, inout uint level)
     // FORCE RESET
     //acc_init(acc);
 
-    // if key matches, we can reuse that part of path
-    if (acc.key == key)
+    uint dirty = 0;
+    if (((path ^ acc.path) & 0x1FF) != 0u)
     {
-        uint64_t mask = (1llu << 39u) - 1u;
-        path = (acc.path & ~mask) | (path & mask);
+        dirty |= 0x01u;
     }
-    else
+    if ((((path ^ acc.path) >> 10) & 0xFFF) != 0u)
     {
-        path = (1llu << 62u) | (path & 0x7FFFFFFFFFllu);
+        dirty |= 0x03u;
     }
-    acc.key = key;
+    if ((((path ^ acc.path) >> 23) & 0x7FFF) != 0u)
+    {
+        dirty |= 0x07u;
+    }
+    if (key != acc.key)
+    {
+        dirty |= 0x0Fu;
+    }
+    if ((dirty & 0x04) != 0u) { acc.upper = 0u;}
+    if ((dirty & 0x02) != 0u) { acc.lower = 0u;}
+    if ((dirty & 0x01) != 0u) { acc.leaf = 0u;}
 
-    if (((path ^ acc.path) >> 39u) != 0u)
+    if ((dirty & 0x08) != 0u)
     {
-        acc.upper = 0u;
-        acc.lower = 0u;
-        acc.leaf = 0u;
         uint tile_count = uint(buf[acc.root + off_table_size]);
         uint n = 0u;
         for (; n < tile_count; n++)
@@ -119,18 +125,16 @@ uint64_t acc_get_value_address(inout acc_t acc, int3 ijk, inout uint level)
             path = (uint64_t(n) << 39) | (path & 0x7FFFFFFFFFllu);
             if (child_offset == 0u)
             {
-                path |= (1llu << 38u);
+                path |= (1llu << 38u); // mark no upper
             }
         }
         else
         {
-            path |= (1llu << 63u);
+            path |= (1llu << 38u) | (1llu << 63u); // mark no upper and no root tile
         }
     }
-    if (((path ^ acc.path) >> 23u) != 0u && acc.upper != 0u)
+    if ((dirty & 0x04) != 0u && acc.upper != 0u)
     {
-        acc.lower = 0u;
-        acc.leaf = 0u;
         uint n = uint(path >> 23) & 0x7FFF;
         uint64_t child_offset = buf[acc.upper + off_table_uint64[2] + n];
         uint64_t child_mask = buf[acc.upper + off_mask_uint64[2] + (n >> 6u)];
@@ -138,12 +142,11 @@ uint64_t acc_get_value_address(inout acc_t acc, int3 ijk, inout uint level)
         acc.lower = (child_offset != 0u && is_child) ? acc.upper + (child_offset >> 3u) : 0u;
         if (child_offset == 0u || !is_child)
         {
-            path |= (1llu << 22u);
+            path |= (1llu << 22u); // mark no lower
         }
     }
-    if (((path ^ acc.path) >> 10u) != 0u && acc.lower != 0u)
+    if ((dirty & 0x02) != 0u && acc.lower != 0u)
     {
-        acc.leaf = 0u;
         uint n = uint(path >> 10) & 0xFFF;
         uint64_t child_offset = buf[acc.lower + off_table_uint64[1] + n];
         uint64_t child_mask = buf[acc.lower + off_mask_uint64[1] + (n >> 6u)];
@@ -151,15 +154,11 @@ uint64_t acc_get_value_address(inout acc_t acc, int3 ijk, inout uint level)
         acc.leaf = (child_offset != 0u && is_child) ? acc.lower + (child_offset >> 3u) : 0u;
         if (child_offset == 0u || !is_child)
         {
-            path |= (1llu << 9u);
+            path |= (1llu << 9u); // mark no leaf
         }
     }
 
     acc.path = path;
-
-    if ((acc.path & (1llu << 38u)) != 0u) {acc.upper = 0u;}
-    if ((acc.path & (1llu << 22u)) != 0u) {acc.lower = 0;}
-    if ((acc.path & (1llu << 9u)) != 0u) {acc.leaf = 0;}
 
     level = 4u;
     uint64_t node_addr = acc.root;

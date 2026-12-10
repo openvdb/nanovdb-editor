@@ -456,6 +456,7 @@ void ray_march_nanovdb(StructuredBuffer<uint64_t> buf,
             //if (level == 2u) {sum.rg += 0.01f;}
             //if (level == 3u) {sum.rg += 0.01f;}
             //if (level == 4u) {sum.gb += 0.01f;}
+
 #if 1
             // disable check for now, until specialized tile value support is added.
             if (acc.leaf != 0llu)
