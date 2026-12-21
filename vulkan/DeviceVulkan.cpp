@@ -61,6 +61,11 @@ pnanovdb_compute_device_manager_t* createDeviceManager(pnanovdb_bool_t enableVal
 #    endif
 
     ptr->vulkan_module = pnanovdb_load_library(vulkanPath, vulkanPath, vulkanPath);
+    if (!ptr->vulkan_module)
+    {
+        // No loader bundled next to this library: fall back to the library search path.
+        ptr->vulkan_module = pnanovdb_load_library("vulkan-1.dll", "libvulkan.so.1", "libvulkan.1.dylib");
+    }
 #else
     ptr->vulkan_module = pnanovdb_load_library("vulkan-1.dll", "libvulkan.so.1", "libvulkan.1.dylib");
 #endif // PNANOVDB_USE_GLFW

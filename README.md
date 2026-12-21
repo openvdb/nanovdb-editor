@@ -81,6 +81,17 @@ The `NANOVDB_EDITOR_USE_H264` option is enabled by default. Make sure you have:
 sudo apt-get install make
 ```
 
+#### Using installed dependencies
+By default, dependencies are downloaded with CPM and Slang and the Vulkan loader are bundled. Set `NANOVDB_EDITOR_PREFER_SYSTEM_DEPS=ON` to use installed packages when CMake finds them, for example from a Conda environment, and download only the rest:
+
+- Slang (`find_package(slang)`), unless `NANOVDB_SLANG_IMAGE_ROOT_DIR` or `NANOVDB_EDITOR_BUILD_SLANG_FROM_SOURCE` is set
+- Vulkan headers (`find_package(VulkanHeaders)`); the installed Vulkan loader is then used at runtime and none is built
+- zlib, Blosc, nlohmann_json, fmt, cnpy, asio and OpenH264
+
+```sh
+pip install ./pymodule -C cmake.define.NANOVDB_EDITOR_PREFER_SYSTEM_DEPS=ON
+```
+
 #### macOS
 
 ```sh
