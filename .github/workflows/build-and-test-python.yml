@@ -35,7 +35,9 @@ permissions:
 jobs:
   nanovdb-editor-build-python-linux:
     name: Build (Linux)
-    runs-on: ubuntu-latest
+    # Matches the ubuntu24.04 base image of the Test Docker (Headless) job: a
+    # wheel built on a newer glibc fails to load there.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         shell: bash -el {0}
