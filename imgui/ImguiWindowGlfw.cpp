@@ -74,6 +74,7 @@ const char* windowGlfwGetClipboard(WindowGlfw* ptr)
 
 #    define GLFW_DLL
 
+#    define GLFW_INCLUDE_NONE // Vulkan only: stop glfw3.h from including GL/gl.h
 #    define GLFW_INCLUDE_VULKAN
 #    include <GLFW/glfw3.h>
 
