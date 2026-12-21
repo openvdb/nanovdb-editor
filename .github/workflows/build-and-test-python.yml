@@ -35,7 +35,9 @@ permissions:
 jobs:
   nanovdb-editor-build-python-linux:
     name: Build (Linux)
-    runs-on: ubuntu-latest
+    # Matches the ubuntu24.04 base image of the Test Docker (Headless) job: a
+    # wheel built on a newer glibc fails to load there.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         shell: bash -el {0}
@@ -54,7 +56,7 @@ jobs:
         run: |
           set -e
           sudo apt-get update
-          sudo apt-get install -y libxcb1-dev libxcb-keysyms1-dev libxcb-randr0-dev libxcb-xinerama0-dev libx11-xcb-dev libxrandr-dev libwayland-dev wayland-protocols
+          sudo apt-get install -y libxcb1-dev libxcb-keysyms1-dev libxcb-randr0-dev libxcb-xinerama0-dev libx11-xcb-dev libxrandr-dev libwayland-dev wayland-protocols libgl1-mesa-dev
 
       - name: Build NanoVDB Editor Python module
         run: |
