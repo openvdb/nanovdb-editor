@@ -27,6 +27,14 @@ CPMAddPackage(
 option(NANOVDB_EDITOR_USE_EXTERNAL_ZLIB
     "Reuse an externally-provided ZLIB instead of vendoring a private static zlib" OFF)
 
+# With NANOVDB_EDITOR_PREFER_SYSTEM_DEPS, reuse an installed zlib when one is found
+if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS AND NOT NANOVDB_EDITOR_USE_EXTERNAL_ZLIB)
+    find_package(ZLIB QUIET)
+    if(ZLIB_FOUND)
+        set(NANOVDB_EDITOR_USE_EXTERNAL_ZLIB ON)
+    endif()
+endif()
+
 # Auto-detect a parent-provided ZLIB target so consumers don't have to set the option
 if(NOT NANOVDB_EDITOR_USE_EXTERNAL_ZLIB AND (TARGET ZLIB::ZLIB OR TARGET zlibstatic))
     set(NANOVDB_EDITOR_USE_EXTERNAL_ZLIB ON)
@@ -98,34 +106,65 @@ if(NANOVDB_EDITOR_BUILD_SLANG_FROM_SOURCE)
     endif()
 endif()
 
-# Blosc: always use the project-built static library so the editor and Python
+# Blosc: by default use the project-built static library so the editor and Python
 # wheel do not depend on a vcpkg-provided Blosc runtime package/DLL.
-set(BLOSC_VERSION 1.21.4)
-CPMAddPackage(
-    NAME blosc
-    URL
-        https://github.com/Blosc/c-blosc/archive/refs/tags/v${BLOSC_VERSION}.tar.gz
-        https://codeload.github.com/Blosc/c-blosc/tar.gz/refs/tags/v${BLOSC_VERSION}
-    VERSION ${BLOSC_VERSION}
-    OPTIONS
-        "BUILD_TESTS OFF"
-        "BUILD_BENCHMARKS OFF"
-        "BUILD_FUZZERS OFF"
-        "PREFER_EXTERNAL_ZLIB ON"
-        "CMAKE_POSITION_INDEPENDENT_CODE ON"
-)
+# NANOVDB_EDITOR_PREFER_SYSTEM_DEPS links an installed Blosc instead.
+set(_nve_system_blosc OFF)
+if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS)
+    find_path(NANOVDB_EDITOR_BLOSC_INCLUDE_DIR blosc.h)
+    find_library(NANOVDB_EDITOR_BLOSC_LIBRARY NAMES blosc)
+    if(NANOVDB_EDITOR_BLOSC_INCLUDE_DIR AND NANOVDB_EDITOR_BLOSC_LIBRARY)
+        set(_nve_system_blosc ON)
+    endif()
+endif()
+if(_nve_system_blosc)
+    message(STATUS "nanovdb-editor: using system Blosc ${NANOVDB_EDITOR_BLOSC_LIBRARY}")
+    add_library(blosc_static INTERFACE)
+    target_include_directories(blosc_static INTERFACE ${NANOVDB_EDITOR_BLOSC_INCLUDE_DIR})
+    target_link_libraries(blosc_static INTERFACE ${NANOVDB_EDITOR_BLOSC_LIBRARY})
+else()
+    set(BLOSC_VERSION 1.21.4)
+    CPMAddPackage(
+        NAME blosc
+        URL
+            https://github.com/Blosc/c-blosc/archive/refs/tags/v${BLOSC_VERSION}.tar.gz
+            https://codeload.github.com/Blosc/c-blosc/tar.gz/refs/tags/v${BLOSC_VERSION}
+        VERSION ${BLOSC_VERSION}
+        OPTIONS
+            "BUILD_TESTS OFF"
+            "BUILD_BENCHMARKS OFF"
+            "BUILD_FUZZERS OFF"
+            "PREFER_EXTERNAL_ZLIB ON"
+            "CMAKE_POSITION_INDEPENDENT_CODE ON"
+    )
+endif()
 
 # Graphics and UI dependencies
 set(VULKAN_VERSION 1.4.341)
 
 set(VULKAN_HEADERS_ENABLE_MODULE OFF CACHE BOOL "Disable C++20 module in Vulkan-Headers" FORCE)
 
-CPMAddPackage(
-    NAME VulkanHeaders
-    GITHUB_REPOSITORY KhronosGroup/Vulkan-Headers
-    GIT_TAG v${VULKAN_VERSION}
-    VERSION ${VULKAN_VERSION}
-)
+set(NANOVDB_EDITOR_SYSTEM_VULKAN_HEADERS OFF)
+if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS)
+    find_package(VulkanHeaders CONFIG QUIET)
+    if(VulkanHeaders_FOUND)
+        set(NANOVDB_EDITOR_SYSTEM_VULKAN_HEADERS ON)
+    endif()
+endif()
+if(NANOVDB_EDITOR_SYSTEM_VULKAN_HEADERS)
+    # The Vulkan loader is loaded at runtime (dlopen/LoadLibrary), so with installed
+    # headers no loader is built or bundled and the installed loader is used.
+    message(STATUS "nanovdb-editor: using system Vulkan headers ${VulkanHeaders_VERSION}")
+    add_library(VulkanHeaders INTERFACE)
+    target_link_libraries(VulkanHeaders INTERFACE Vulkan::Headers)
+else()
+    CPMAddPackage(
+        NAME VulkanHeaders
+        GITHUB_REPOSITORY KhronosGroup/Vulkan-Headers
+        GIT_TAG v${VULKAN_VERSION}
+        VERSION ${VULKAN_VERSION}
+    )
+endif()
 
 if(VulkanHeaders_ADDED)
     set(VULKAN_LOADER_OPTIONS
@@ -339,7 +378,25 @@ CPMAddPackage(
 # Shader compilation
 set(SLANG_VERSION 2025.24)
 
-if(DEFINED NANOVDB_SLANG_IMAGE_ROOT_DIR AND NOT "${NANOVDB_SLANG_IMAGE_ROOT_DIR}" STREQUAL "")
+# An explicit NANOVDB_SLANG_IMAGE_ROOT_DIR or NANOVDB_EDITOR_BUILD_SLANG_FROM_SOURCE
+# takes precedence over an installed Slang.
+set(_nve_system_slang OFF)
+if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS
+   AND NOT NANOVDB_EDITOR_BUILD_SLANG_FROM_SOURCE
+   AND "${NANOVDB_SLANG_IMAGE_ROOT_DIR}" STREQUAL "")
+    find_package(slang CONFIG QUIET)
+    if(slang_FOUND)
+        set(_nve_system_slang ON)
+    endif()
+endif()
+
+if(_nve_system_slang)
+    message(STATUS "nanovdb-editor: using system Slang ${slang_VERSION}")
+    # Expose the installed library under the 'slang' target name used by the project.
+    # Slang_ADDED stays unset, so no Slang libraries are copied or installed.
+    add_library(slang INTERFACE)
+    target_link_libraries(slang INTERFACE slang::slang)
+elseif(DEFINED NANOVDB_SLANG_IMAGE_ROOT_DIR AND NOT "${NANOVDB_SLANG_IMAGE_ROOT_DIR}" STREQUAL "")
     if(NOT EXISTS "${NANOVDB_SLANG_IMAGE_ROOT_DIR}/include")
         message(FATAL_ERROR "NANOVDB_SLANG_IMAGE_ROOT_DIR is missing include/: ${NANOVDB_SLANG_IMAGE_ROOT_DIR}")
     endif()
@@ -550,25 +607,51 @@ CPMAddPackage(
         "BuildTests OFF"
 )
 
-CPMAddPackage(
-    NAME json
-    URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
-    VERSION 3.11.3
-    OPTIONS
-        "JSON_BuildTests OFF"
-)
+set(_nve_system_json OFF)
+if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS)
+    find_package(nlohmann_json 3.11.3 CONFIG QUIET)
+    if(nlohmann_json_FOUND)
+        set(_nve_system_json ON)
+    endif()
+endif()
+if(_nve_system_json)
+    message(STATUS "nanovdb-editor: using system nlohmann_json ${nlohmann_json_VERSION}")
+else()
+    CPMAddPackage(
+        NAME json
+        URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+        VERSION 3.11.3
+        OPTIONS
+            "JSON_BuildTests OFF"
+    )
+endif()
 
-CPMAddPackage(
-    NAME cnpy
-    GITHUB_REPOSITORY rogersce/cnpy
-    GIT_TAG 4e8810b1a8637695171ed346ce68f6984e585ef4    # master
-    VERSION 1.0.0
-    PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_LIST_DIR}/patch_cnpy.cmake
-    OPTIONS
-        "CMAKE_POSITION_INDEPENDENT_CODE ON"
-        "CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS OFF"
-        "ENABLE_STATIC ON"
-)
+set(_nve_system_cnpy OFF)
+if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS)
+    find_path(NANOVDB_EDITOR_CNPY_INCLUDE_DIR cnpy.h)
+    find_library(NANOVDB_EDITOR_CNPY_LIBRARY NAMES cnpy)
+    if(NANOVDB_EDITOR_CNPY_INCLUDE_DIR AND NANOVDB_EDITOR_CNPY_LIBRARY)
+        set(_nve_system_cnpy ON)
+    endif()
+endif()
+if(_nve_system_cnpy)
+    message(STATUS "nanovdb-editor: using system cnpy ${NANOVDB_EDITOR_CNPY_LIBRARY}")
+    add_library(cnpy-static INTERFACE)
+    target_include_directories(cnpy-static INTERFACE ${NANOVDB_EDITOR_CNPY_INCLUDE_DIR})
+    target_link_libraries(cnpy-static INTERFACE ${NANOVDB_EDITOR_CNPY_LIBRARY})
+else()
+    CPMAddPackage(
+        NAME cnpy
+        GITHUB_REPOSITORY rogersce/cnpy
+        GIT_TAG 4e8810b1a8637695171ed346ce68f6984e585ef4    # master
+        VERSION 1.0.0
+        PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_LIST_DIR}/patch_cnpy.cmake
+        OPTIONS
+            "CMAKE_POSITION_INDEPENDENT_CODE ON"
+            "CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS OFF"
+            "ENABLE_STATIC ON"
+    )
+endif()
 
 # Fix cnpy dependency on zlib
 if(cnpy_ADDED AND zlib_ADDED)
@@ -608,13 +691,26 @@ CPMAddPackage(
         "CMAKE_POSITION_INDEPENDENT_CODE ON"
 )
 
-CPMAddPackage(
-    NAME asio
-    GITHUB_REPOSITORY chriskohlhoff/asio
-    GIT_TAG asio-1-29-0
-    VERSION 1.29.0
-    DOWNLOAD_ONLY YES
-)
+set(_nve_system_asio OFF)
+if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS)
+    find_path(NANOVDB_EDITOR_ASIO_SYSTEM_INCLUDE_DIR asio.hpp)
+    if(NANOVDB_EDITOR_ASIO_SYSTEM_INCLUDE_DIR)
+        set(_nve_system_asio ON)
+    endif()
+endif()
+if(_nve_system_asio)
+    message(STATUS "nanovdb-editor: using system asio headers from ${NANOVDB_EDITOR_ASIO_SYSTEM_INCLUDE_DIR}")
+    set(NANOVDB_EDITOR_ASIO_INCLUDE_DIR "${NANOVDB_EDITOR_ASIO_SYSTEM_INCLUDE_DIR}")
+else()
+    CPMAddPackage(
+        NAME asio
+        GITHUB_REPOSITORY chriskohlhoff/asio
+        GIT_TAG asio-1-29-0
+        VERSION 1.29.0
+        DOWNLOAD_ONLY YES
+    )
+    set(NANOVDB_EDITOR_ASIO_INCLUDE_DIR "${asio_SOURCE_DIR}/asio/include")
+endif()
 
 CPMAddPackage(
     NAME restinio
@@ -626,17 +722,28 @@ CPMAddPackage(
 
 # Utilities
 set(FMT_VERSION 11.2.0)
-CPMAddPackage(
-    NAME fmt
-    GITHUB_REPOSITORY fmtlib/fmt
-    GIT_TAG ${FMT_VERSION}
-    VERSION ${FMT_VERSION}
-    OPTIONS
-        "FMT_HEADER_ONLY OFF"
-        "FMT_TEST OFF"
-        "FMT_DOC OFF"
-        "CMAKE_POSITION_INDEPENDENT_CODE ON"
-)
+set(_nve_system_fmt OFF)
+if(NANOVDB_EDITOR_PREFER_SYSTEM_DEPS)
+    find_package(fmt CONFIG QUIET)
+    if(fmt_FOUND AND TARGET fmt::fmt)
+        set(_nve_system_fmt ON)
+    endif()
+endif()
+if(_nve_system_fmt)
+    message(STATUS "nanovdb-editor: using system fmt ${fmt_VERSION}")
+else()
+    CPMAddPackage(
+        NAME fmt
+        GITHUB_REPOSITORY fmtlib/fmt
+        GIT_TAG ${FMT_VERSION}
+        VERSION ${FMT_VERSION}
+        OPTIONS
+            "FMT_HEADER_ONLY OFF"
+            "FMT_TEST OFF"
+            "FMT_DOC OFF"
+            "CMAKE_POSITION_INDEPENDENT_CODE ON"
+    )
+endif()
 
 if(fmt_ADDED)
     include_directories(SYSTEM ${fmt_SOURCE_DIR}/include)
@@ -652,13 +759,16 @@ if(fmt_ADDED)
     endif()
 endif()
 
-CPMAddPackage(
-    NAME argparse
-    GITHUB_REPOSITORY morrisfranken/argparse
-    GIT_TAG 58fcb68a409c182163b4784070a8eb083d76a82b    # master
-    VERSION 1.0.0
-    DOWNLOAD_ONLY YES
-)
+# argparse is only used by the standalone editor app, which is not built for the Python module
+if(NOT SKBUILD)
+    CPMAddPackage(
+        NAME argparse
+        GITHUB_REPOSITORY morrisfranken/argparse
+        GIT_TAG 58fcb68a409c182163b4784070a8eb083d76a82b    # master
+        VERSION 1.0.0
+        DOWNLOAD_ONLY YES
+    )
+endif()
 
 set(EXPECTED_VERSION 0.9.0)
 CPMAddPackage(
@@ -689,7 +799,17 @@ if(WIN32 AND NANOVDB_EDITOR_USE_H264 AND NOT NANOVDB_EDITOR_USE_VCPKG)
     )
 endif()
 
-if(NANOVDB_EDITOR_USE_H264 AND NOT (WIN32 AND NANOVDB_EDITOR_USE_VCPKG))
+set(_nve_system_openh264 OFF)
+if(NANOVDB_EDITOR_USE_H264 AND NANOVDB_EDITOR_PREFER_SYSTEM_DEPS AND NOT (WIN32 AND NANOVDB_EDITOR_USE_VCPKG))
+    find_path(NANOVDB_EDITOR_OPENH264_INCLUDE_DIR wels/codec_api.h)
+    find_library(NANOVDB_EDITOR_OPENH264_LIBRARY NAMES openh264)
+    if(NANOVDB_EDITOR_OPENH264_INCLUDE_DIR AND NANOVDB_EDITOR_OPENH264_LIBRARY)
+        set(_nve_system_openh264 ON)
+        message(STATUS "nanovdb-editor: using system OpenH264 ${NANOVDB_EDITOR_OPENH264_LIBRARY}")
+    endif()
+endif()
+
+if(NANOVDB_EDITOR_USE_H264 AND NOT _nve_system_openh264 AND NOT (WIN32 AND NANOVDB_EDITOR_USE_VCPKG))
     CPMAddPackage(
         NAME openh264
         GITHUB_REPOSITORY cisco/openh264
@@ -780,6 +900,8 @@ if(restinio_ADDED)
     # restinio headers depend on fmt, so link to fmt target
     if(TARGET fmt)
         target_link_libraries(restinio INTERFACE fmt)
+    elseif(TARGET fmt::fmt)
+        target_link_libraries(restinio INTERFACE fmt::fmt)
     endif()
 endif()
 
@@ -1064,6 +1186,12 @@ if(WIN32 AND NANOVDB_EDITOR_USE_VCPKG AND NANOVDB_EDITOR_USE_H264)
             INTERFACE_INCLUDE_DIRECTORIES ${OPENH264_INCLUDE_DIR}
         )
     endif()
+elseif(_nve_system_openh264)
+    add_library(openh264 UNKNOWN IMPORTED)
+    set_target_properties(openh264 PROPERTIES
+        IMPORTED_LOCATION ${NANOVDB_EDITOR_OPENH264_LIBRARY}
+        INTERFACE_INCLUDE_DIRECTORIES ${NANOVDB_EDITOR_OPENH264_INCLUDE_DIR}
+    )
 elseif(openh264_ADDED)
     file(MAKE_DIRECTORY ${CPM_PACKAGE_openh264_BINARY_DIR})     # DOWNLOAD_ONLY does not create build dir
 

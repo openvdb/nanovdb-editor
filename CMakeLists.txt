@@ -299,7 +299,7 @@ create_nanovdb_library(pnanovdbeditor
         ${glfw_SOURCE_DIR}/include
         ${FileWatch_SOURCE_DIR}
         ${llhttp_SOURCE_DIR}/include
-        ${asio_SOURCE_DIR}/asio/include
+        ${NANOVDB_EDITOR_ASIO_INCLUDE_DIR}
         ${expected_SOURCE_DIR}/include
         ${restinio_SOURCE_DIR}/dev
     LIBS
@@ -687,7 +687,8 @@ if(SKBUILD)
         endif()
     endif()
 
-    if(WIN32 AND NOT TARGET vulkan)
+    # With system Vulkan headers no loader is built; the installed loader is used instead.
+    if(WIN32 AND NOT TARGET vulkan AND NOT NANOVDB_EDITOR_SYSTEM_VULKAN_HEADERS)
         message(FATAL_ERROR "Windows Python wheel builds must bundle vulkan-1.dll, but the Vulkan loader target 'vulkan' is unavailable")
     endif()
 

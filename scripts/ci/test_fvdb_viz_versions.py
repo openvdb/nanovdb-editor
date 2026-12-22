@@ -100,9 +100,9 @@ class FvdbVizVersionsTest(unittest.TestCase):
         self.check_stack(
             calls,
             nightly=True,
-            torch_version="2.13.0",
-            torch_index="https://download.pytorch.org/whl/cu130",
-            suffix="pt213.cu130",
+            torch_version="2.15.0",
+            torch_index="https://download.pytorch.org/whl/cu132",
+            suffix="pt215.cu132",
         )
 
     def test_stable_wrapper_keeps_release_stack_in_build_and_run(self):
@@ -122,9 +122,9 @@ class FvdbVizVersionsTest(unittest.TestCase):
         self.check_stack(
             calls,
             nightly=True,
-            torch_version="2.13.0",
-            torch_index="https://download.pytorch.org/whl/cu130",
-            suffix="pt213.cu130",
+            torch_version="2.15.0",
+            torch_index="https://download.pytorch.org/whl/cu132",
+            suffix="pt215.cu132",
         )
 
     def test_build_and_wrapper_preserve_environment_overrides(self):
