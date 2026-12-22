@@ -48,7 +48,7 @@ jobs:
           set -e
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers vulkan-tools
-          sudo apt-get install -y libxcb1-dev libxcb-keysyms1-dev libxcb-randr0-dev libxcb-xinerama0-dev libx11-xcb-dev libxrandr-dev libwayland-dev wayland-protocols libdirectfb-dev
+          sudo apt-get install -y libxcb1-dev libxcb-keysyms1-dev libxcb-randr0-dev libxcb-xinerama0-dev libx11-xcb-dev libxrandr-dev libwayland-dev wayland-protocols libgl1-mesa-dev
 
       - name: Run OpenH264 regression build
         run: |
@@ -102,7 +102,7 @@ jobs:
         run: |
           set -e
           sudo apt-get update
-          sudo apt-get install -y libxcb1-dev libxcb-keysyms1-dev libxcb-randr0-dev libxcb-xinerama0-dev libx11-xcb-dev libxrandr-dev libwayland-dev wayland-protocols libdirectfb-dev
+          sudo apt-get install -y libxcb1-dev libxcb-keysyms1-dev libxcb-randr0-dev libxcb-xinerama0-dev libx11-xcb-dev libxrandr-dev libwayland-dev wayland-protocols libgl1-mesa-dev
 
       - name: Build with ThreadSanitizer (GLFW disabled)
         run: |
@@ -493,7 +493,7 @@ jobs:
           set -e
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers vulkan-tools
-          sudo apt-get install -y libxcb1-dev libxcb-keysyms1-dev libxcb-randr0-dev libxcb-xinerama0-dev libx11-xcb-dev libxrandr-dev libwayland-dev wayland-protocols libdirectfb-dev
+          sudo apt-get install -y libxcb1-dev libxcb-keysyms1-dev libxcb-randr0-dev libxcb-xinerama0-dev libx11-xcb-dev libxrandr-dev libwayland-dev wayland-protocols libgl1-mesa-dev
 
           # Find lavapipe ICD file (name varies by distro/arch)
           echo "Available Vulkan ICD files:"
